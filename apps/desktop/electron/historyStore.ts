@@ -95,7 +95,7 @@ export class HistoryStore {
       const next = pruneHistoryEntries([...existing, ...added].sort((a, b) => b.visitedAt - a.visitedAt), this.retention);
       await this.persist(next);
       this.entries = next;
-      const ids = new Set(added.map(entry => entry.id));
+      const ids = new Set<string>(added.map(entry => entry.id));
       return next.filter(entry => ids.has(entry.id)).length;
     });
   }

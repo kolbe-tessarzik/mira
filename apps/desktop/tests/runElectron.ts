@@ -14,7 +14,7 @@ const suites = ['tests', 'electron'].flatMap((directory) => fs.readdirSync(path.
   .map((file) => path.join(directory, file)))
   .filter((file) => names.length ? names.some((name) => path.basename(file).startsWith(`${name}.`)) : !file.includes('tabDrag'));
 
-const environment = { ...process.env };
+const environment: NodeJS.ProcessEnv = { ...process.env };
 delete environment.ELECTRON_RUN_AS_NODE;
 if (process.platform === 'darwin' && environment.MIRA_TEST_FOREGROUND !== '1') {
   // macOS activates ordinary apps as they launch. A copy marked as an agent app never is.
