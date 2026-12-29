@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Improved
+
+- Ad blocking uses less memory, and none for its lists while turned off
+- Blocked ads no longer leave empty boxes in pages
+- Ad lists download once a day instead of at every launch, without slowing the app
+- Sites on a block list work when you open them directly
+
 ### Fixed
 
 - macOS restore

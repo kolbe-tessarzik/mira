@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { BlockRules } from '../electron/blockRules.ts';
 
 const desktop = fileURLToPath(new URL('../', import.meta.url));
 const temporaryRoot = path.resolve(desktop, '../../.tmp');
@@ -18,6 +19,8 @@ const fixture = path.join(root, 'app');
 fs.mkdirSync(data);
 fs.mkdirSync(fixture);
 fs.writeFileSync(path.join(data, 'app-state.json'), JSON.stringify({ onboardingCompleted: true }));
+// A fresh rule cache, so nothing is downloaded.
+fs.writeFileSync(path.join(data, 'adblock-rules.v2.bin'), BlockRules.from(['ads.localhost']).serialize());
 fs.writeFileSync(
   path.join(fixture, 'package.json'),
   JSON.stringify({
@@ -27,6 +30,7 @@ fs.writeFileSync(
   }),
 );
 let finishDownload = () => {};
+let adRequests = 0;
 const server = createServer((request, response) => {
   if (request.url === '/file.bin') {
     response.setHeader('content-disposition', 'attachment; filename="file.bin"');
@@ -36,6 +40,14 @@ const server = createServer((request, response) => {
     return;
   }
   response.setHeader('content-type', 'text/html');
+  if (request.headers.host?.startsWith('ads.localhost')) adRequests++;
+  if (request.url?.startsWith('/with-ads')) {
+    const { port } = server.address() as { port: number };
+    response.end(`<title>Ads</title>
+      <iframe id="ad" src="http://ads.localhost:${port}/ad"></iframe><img id="ad-image" src="http://ads.localhost:${port}/ad.png">
+      <iframe id="content" src="/content"></iframe>`);
+    return;
+  }
   if (request.url === '/slow') {
     // Finish parsing well after the 1.5 second duplicate-visit window.
     response.write('<title>Slow page</title>' + ' '.repeat(2048));
@@ -170,6 +182,19 @@ try {
   })()`);
   assert.ok(scrolled[0] > 0 && scrolled[1] > scrolled[0] && scrolled[2] === 0, `Built-in pages scroll with the keyboard: ${scrolled}`);
   console.log('PASS: keyboard scrolling');
+
+  const shown = `['ad', 'ad-image', 'content'].map(id => getComputedStyle(document.getElementById(id)).display !== 'none').join()`;
+  await openPage('/with-ads-off');
+  assert.equal(await inPage(shown), 'true,true,true');
+  assert.equal(adRequests, 2, 'Ads load while blocking is off');
+  await evaluate(`localStorage.setItem('mira.settings.browser.v1', JSON.stringify({
+      ...JSON.parse(localStorage.getItem('mira.settings.browser.v1')), adBlockEnabled: true, trackerBlockEnabled: false }));
+    window.dispatchEvent(new Event('mira:settings-changed')); true`);
+  await until(() => JSON.parse(fs.readFileSync(path.join(data, 'Profiles/default/app-state.json'), 'utf8')).adBlockEnabled === true, 'Ad blocking is remembered');
+  await openPage('/with-ads-on');
+  await until(async () => await inPage(shown) === 'false,false,true', 'Blocked ads leave no empty boxes');
+  assert.equal(adRequests, 2, 'Blocked ads are never requested');
+  console.log('PASS: ad blocking');
 
   const firstTab = await evaluate<string>(`document.querySelector('[data-tab-id]').dataset.tabId`);
   for (let i = 0; i < 25; i++) await click('.tab-new-tab-btn');
